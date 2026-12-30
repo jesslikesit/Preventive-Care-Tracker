@@ -10,8 +10,8 @@ age N, N months, DOB YYYY-MM-DD, female, male, BMI N, N cm, N in, N kg, N lb, fo
 ${references.map(item=>item.id+"="+item.title).join("\n")}`,
 };
 
-export async function extract({key,model,mode,text},request){
-  const content=await requestCompletion({baseUrl:openCodeGoBaseUrl,key,model,
+export async function extract({key,model,mode,text,baseUrl=openCodeGoBaseUrl},request){
+  const content=await requestCompletion({baseUrl,key,model,
     messages:[{role:"system",content:instructions+" "+tasks[mode]},{role:"user",content:text}],
     maxLength:6000},request);
   const data=JSON.parse(content.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));

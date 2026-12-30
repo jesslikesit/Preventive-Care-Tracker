@@ -22,7 +22,7 @@ node scripts/standalone.mjs dist/Preventive-Care-Tracker.html
 
 ## Patient information
 
-The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Only appearance preferences persist. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
+The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Appearance and saved AI settings persist. The stable OpenCode testing preview and local development skip the PIN. Production retains it. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
 
 Quick patient setup accepts manual entry or a short typed description. The parser fills an editable draft on the device and leaves unclear details for review. Previous note supports optional online review of fictional text.
 
@@ -30,15 +30,16 @@ Quick patient setup accepts manual entry or a short typed description. The parse
 
 The bundled catalog is a starting set of common topics. Treat item suggestions and calculated dates as prompts for clinician review. Consult linked sources for the current schedule, eligibility, and exceptions. Pediatric and special-case vaccine entries point to the relevant schedules. The app does not adjudicate complex vaccine series. Release updates bundle reviewed content. It currently has no service that monitors each publisher for guideline changes.
 
-## Optional OpenCode Go review
+## Optional AI review
 
-Use fictional examples only. Do not send patient information, identifiers or real notes. Cloudflare and OpenCode Go process the text and key. No clinical or privacy review for real patient use has been completed.
+Use fictional examples only. In Patient Visit, open **Type patient details → AI settings**. Select a provider, enter its API key and model, then tap **Save key and model**. Successful AI requests also save these settings. Check the editable fields before selecting **Show suggestions**. **Fill in fields offline** works without a key or network.
 
-In Patient Visit, open **Type patient details → OpenCode Go**. Enter your key and keep `deepseek-v4.1-flash` or choose a compatible Chat Completions model. **Send description to OpenCode Go** fills an editable draft. Check all fields, then choose **Show suggestions**. **Fill in fields offline** works without a key or network.
+- OpenCode Go defaults to `deepseek-v4.1-flash`. OpenRouter defaults to `openai/gpt-4o-mini`. Both use the app server with fixed provider destinations. Use the hosted Worker or the local development server.
+- OpenUncensored requires its official HTTPS base URL and a model ID. Its endpoint must accept OpenAI-compatible Chat Completions with bearer authentication and allow browser access. Requests go directly to that address. Forget the key before changing the address.
 
-**Previous note** accepts pasted text or a plain .txt file up to 12,000 characters. Send the note explicitly and check quoted excerpts before adding selected follow-ups to the checklist. This does not place orders, record events or set dates. The AI can miss or misinterpret details.
+**Previous note** accepts pasted text or a plain .txt file up to 12,000 characters. Check quoted excerpts before adding selected follow-ups. Nothing is automatically ordered, dated or completed.
 
-The app holds the key in memory until Forget key, lock, New Patient or reload. The Cloudflare Worker and localhost dev server forward explicit requests to OpenCode Go at a fixed HTTPS endpoint. No shared server key is needed. Static downloads support offline parsing and a direct fictional sample test only.
+Each provider gets its own encrypted record in this browser’s IndexedDB, including a non-exportable encryption key. Anyone with access to this browser profile or scripts running on this origin could use the credentials. Use a trusted private device. **Forget key** removes the selected provider’s saved record. Lock and New Patient preserve saved connections. Clearing browser data, private browsing, storage eviction or changing website addresses can require re-entry. The PIN only gates the visit UI.
 
 For local development, **Use local server settings** runs the same fictional test through the localhost server:
 
@@ -50,4 +51,4 @@ CARE_AI_MODEL=your-model-id
 CARE_AI_KEY=your-key
 ```
 
-The example URL is for a direct OpenAI API account. For OpenCode Go, replace the base URL and model ID with those in its documentation and use the key issued by OpenCode Go. Choose a model that supports the OpenAI-compatible Chat Completions endpoint. Leave `/chat/completions` off the base URL. Restart with `npm run dev` after editing the file. The standalone HTML and production builds offer the in-app OpenCode Go form and the offline workflow.
+The example URL is for a direct OpenAI API account. For OpenCode Go, replace the base URL and model ID with those in its documentation and use the key issued by OpenCode Go. Choose a model that supports the OpenAI-compatible Chat Completions endpoint. Leave `/chat/completions` off the base URL. Restart with `npm run dev` after editing the file. Use the hosted app for AI review. Standalone HTML supports offline entry.

@@ -87,3 +87,27 @@ test("timeout, malformed reply and provider failure have distinct safe messages"
     assert.doesNotMatch(error,/private|dummy/);
   }
 });
+
+test("OpenRouter routes only to its Chat Completions API without OpenCode headers",async()=>{
+  const h=new Headers(headers);
+  h.set("x-care-provider","openrouter");
+  h.set("x-care-model","openai/gpt-4o-mini");
+  const res=await call({mode:"details",text:"54F",baseUrl:"https://example.test"},(url,options)=>{
+    assert.equal(url.href,"https://openrouter.ai/api/v1/chat/completions");
+    assert.equal(JSON.parse(options.body).model,"openai/gpt-4o-mini");
+    assert.equal(options.headers["X-OpenCode-Session"],undefined);
+    return completion({facts:["age 54"]});
+  },{headers:h});
+  assert.equal(res.status,200);
+});
+
+test("unrecognized and browser-only providers never forward a key through the server",async()=>{
+  for(const id of ["openuncensored","constructor","https://example.test"]){
+    const h=new Headers(headers);
+    h.set("x-care-provider",id);
+    let called=false;
+    const res=await call({mode:"details",text:"54F"},()=>{called=true;},{headers:h});
+    assert.equal(res.status,400);
+    assert.equal(called,false);
+  }
+});

@@ -1,4 +1,5 @@
-import {PreviousNote,emptyConnection} from "./OpenCode.jsx";
+import {useConnections} from "./connections.js";
+import {PreviousNote} from "./OpenCode.jsx";
 import React,{useEffect,useRef,useState} from "react";
 import {Activity,ArrowLeft,ArrowRight,BookOpen,CalendarDays,Check,ChevronRight,ClipboardList,
   FileText,FlaskConical,HeartPulse,LockKeyhole,Moon,Palette,Plus,ScanLine,Search,Sun,Syringe,X} from "lucide-react";
@@ -8,6 +9,8 @@ import {Choice,PatientSetup,newProfile,yesNo} from "./PatientSetup.jsx";
 import VisitSummary from "./VisitSummary.jsx";
 import {themes,themeStyle} from "./themes.js";
 
+// Restrict PIN-free testing to this branch’s stable preview and local development.
+const testing=import.meta.env.DEV||location.hostname==="codex-opencode-go-review-preventive-care-tracker.jessicacyim.workers.dev";
 const categories={Vaccines:Syringe,Screenings:ScanLine,Labs:FlaskConical};
 const routes=["reference","vaccines","screenings","labs","visit"];
 const day=()=>localDay();
@@ -237,10 +240,9 @@ export default function App(){
   const [visit,patch]=useState(emptyVisit);
   const [editMode,setEditMode]=useState(false);
   const [access,setAccess]=useState(null);
-  const connection=useState(emptyConnection);
-  const [,setConnection]=connection;
+  const connection=useConnections();
   const [generation,setGeneration]=useState(0);
-  const [unlocked,setUnlocked]=useState(false);
+  const [unlocked,setUnlocked]=useState(testing);
   const [themeName,changeTheme]=useState(()=>readPreference("care.theme")||themes[0].name);
   const [appearance,setAppearance]=useState(()=>readPreference("care.appearance")||"device");
   const [deviceDark,setDeviceDark]=useState(()=>matchMedia("(prefers-color-scheme: dark)").matches);
@@ -269,9 +271,8 @@ export default function App(){
     }
     function refreshDay(){
       setToday(day());
-      if(document.visibilityState==="hidden"){
+      if(!testing&&document.visibilityState==="hidden"){
         invalidated.current++;
-        setConnection(emptyConnection);
         setUnlocked(false);
         setPanel(null);
         if(history.state?.panel)history.replaceState(null,"");
@@ -319,14 +320,12 @@ export default function App(){
   }
   function close(){history.back();}
   function lock(){
-    setConnection(emptyConnection);
     invalidated.current++;
     setUnlocked(false);
     setPanel(null);
     if(history.state?.panel)history.replaceState(null,"");
   }
   function clear(resetPin=false){
-    setConnection(emptyConnection);
     setGeneration(n=>n+1);
     patch(emptyVisit());
     setEditMode(false);
@@ -368,7 +367,7 @@ export default function App(){
         <PatientDashboard visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
           open={open} edit={()=>setEditMode(true)}/>}
       {page==="visit"&&unlocked&&<div className="visit-footer">
-        <button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>
+        {testing?<span className="muted">Testing · PIN off</span>:<button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>}
         <button className="button secondary" onClick={()=>open({type:"clear"})}><Plus size={17}/>New Patient</button>
       </div>}
     </main>
