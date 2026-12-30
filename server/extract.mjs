@@ -1,3 +1,4 @@
+import {noteHistory} from "../src/noteHistory.js";
 import { references } from "../src/reference.js";
 import { parseQuickEntry } from "../src/quickEntry.js";
 import { openCodeGoBaseUrl, requestCompletion } from "../src/sampleApi.js";
@@ -7,16 +8,18 @@ const formats = `Use ONLY these fact formats when supported:
 age N, N months, DOB YYYY-MM-DD, female, male, BMI N, N cm, N in, N kg, N lb, former smoker, current smoker, never smoker, N pack-years, quit N years ago, diabetes, type 2 diabetes, pregnant, immunocompromised, chronic kidney disease, treated hypothyroidism, cervix present, family history of colorectal cancer, statin, metformin, warfarin, ACE inhibitor or ARB, diuretic. Only include medications explicitly in use. Prefix conditions with no if explicitly negated. Never copy example values unless present. Use [] when empty.`;
 const tasks = {
   details: `Return {"facts":["age 54","female","BMI 28","former smoker"]}. ${formats}`,
-  note: `Extract patient details AND pending plans in one JSON object. ${formats}
-Prefer DOB over age if both are available. Omit resolved conditions, historical medications and ambiguous dates.
-Return {"facts":["fact"],"items":[{"id":"catalog id","quote":"exact short excerpt from the input"}]} for at most six explicit pending orders or follow-up plans. Skip completed, negated, declined, conditional or unclear items. Use [] if none. Use only these ids:
+  note: `Extract patient details, pending plans and completed care in one JSON object. ${formats}
+Prefer DOB over age if both are available. Omit resolved conditions and historical medications.
+Return {"facts":[],"items":[],"completed":[]}. Both items and completed are arrays of {"id":"catalog id","quote":"exact short contiguous excerpt from input"}. Use [] if none.
+items: at most six explicit pending orders or follow-up plans. Exclude past completions.
+completed: include each explicitly performed screening, administered vaccine dose or resulted lab separately, including repeated tests. Quote the name and original performance date together, exactly as written, ideally one date per excerpt. Include undated completions for manual dating. Never infer dates or intervals. Never count orders, plans, referrals, due dates, negations, refusals, family history or uncertain events as completed. Prefer crc for colonoscopy or FIT, breast for mammography, a1c for HbA1c labs. Only use these ids:
 ${references.map(item=>item.id+"="+item.title).join("\n")}`,
 };
 
 export async function extract({key,model,mode,text,baseUrl=openCodeGoBaseUrl},request){
   const content=await requestCompletion({baseUrl,key,model,
     messages:[{role:"system",content:instructions+" "+tasks[mode]},{role:"user",content:text}],
-    maxLength:6000},request);
+    maxLength:16000},request);
   const data=JSON.parse(content.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/,""));
   let details;
   if(mode==="details"||Array.isArray(data.facts)){
@@ -35,7 +38,8 @@ export async function extract({key,model,mode,text,baseUrl=openCodeGoBaseUrl},re
     items.push({id:item.id,quote:item.quote});
     if(items.length===6)break;
   }
-  return details?{items,details}:{items};
+  const completed=noteHistory(data.completed,text);
+  return {items,...(details?{details}:{}),...(completed.length?{completed}:{})};
 }
 
 export async function readInput(stream){

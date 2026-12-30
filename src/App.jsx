@@ -1,3 +1,4 @@
+import {reconcileHistory} from "./noteHistory.js";
 import {useConnections} from "./connections.js";
 import {PreviousNote} from "./OpenCode.jsx";
 import React,{useEffect,useRef,useState} from "react";
@@ -131,6 +132,7 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
   const bmi=patientBMI(visit.profile);
   const question=nextQuestion(visit.profile,today);
   const rows=items.map(item=>({item,timing:careTiming(item,visit.records[item.id],today,horizon)}));
+  const reconciled=rows.filter(({item})=>visit.records[item.id]?.events?.some(e=>e.action==="Reconciled"));
   const due=rows.filter(row=>row.timing.status==="Due now").length;
   function renderRow({item,timing}){
     return <CareRow key={item.id} item={item} detail={timing.due?formatDay(timing.due)+" · "+timing.status:timing.reason}
@@ -155,6 +157,14 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
         <button type="button" key={item.id} className="button secondary" onClick={()=>open({type:"care",id:item.id})}>{item.title}<ChevronRight size={16}/></button>
       )}</div>
     </section>}
+    {!!reconciled.length&&<details className="panel list checklist-group" open>
+      <summary>Reconciled history <span className="pill">{reconciled.length}</span></summary>
+      {reconciled.map(({item,timing})=>{
+        const last=visit.records[item.id].events.filter(e=>e.action==="Reconciled").map(e=>e.day).sort().at(-1);
+        return <CareRow key={item.id} item={item} detail={formatDay(last)+" · "+(timing.due?"Next due "+formatDay(timing.due):timing.status)}
+          onClick={()=>open({type:"care",id:item.id})}/>;
+      })}
+    </details>}
     {question&&<div className="panel focused-question">
       <Choice name={question.label} value="" options={question.options?[...question.options,["unknown","Unknown"]]:yesNo}
         update={value=>value&&patch(old=>({...old,profile:{...old.profile,[question.key]:value}}))}/>
@@ -207,8 +217,8 @@ function CareDetail({item,record,update,today,horizon}){
     </div>
     <details className="form-details">
       <summary>Follow-up and calculation</summary>
-      {item.intervals?.length>1&&<Choice name="Method or timing scenario" value={record.method?.toString()} options={item.intervals.map((i,n)=>[String(n),i.label])}
-        update={value=>update({method:value===""?null:Number(value),startDate:""})}/>}
+      {(item.intervals?.length>1||item.intervals?.length===1&&record.method!=null)&&<Choice name="Method or timing scenario" value={record.method===-1?"":record.method?.toString()} options={item.intervals.map((i,n)=>[String(n),i.label])}
+        update={value=>update({method:value===""?-1:Number(value),startDate:""})}/>}
       {interval&&<label>{interval.event||"Starting date, if different from last completion"}<input type="date" max={today} value={record.startDate??""}
         onChange={e=>update({startDate:e.target.validity.valid?e.target.value:""})}/></label>}
       <label>Next due date override<input type="date" value={record.dueDate??""} onChange={e=>update({dueDate:e.target.value})}/></label>
@@ -414,13 +424,15 @@ export default function App(){
         {panel.type==="care"&&visit.notePlans[item?.id]&&<p className="quick-review">Previous note · “{visit.notePlans[item.id]}”</p>}
         {panel.type==="care"&&item&&<CareDetail key={item.id} item={item} record={visit.records[item.id]??{}} today={today}
           horizon={horizon} update={values=>saveRecord(item.id,values)}/>}
-        {panel.type==="notes"&&<PreviousNote connection={connection} profile={draft??visit.profile} add={(fields,plans)=>{
+        {panel.type==="notes"&&<PreviousNote connection={connection} profile={draft??visit.profile} records={visit.records} today={today} add={(fields,plans,confirmed)=>{
           if(Object.keys(fields).length){
             setDraft(previous=>({...previous,...fields}));
             setImported(fields);
             setEditMode(visit.started);
           }
-          patch(old=>({...old,notePlans:{...old.notePlans,...plans},added:[...new Set([...old.added,...Object.keys(plans)])]}));
+          patch(old=>({...old,notePlans:{...old.notePlans,...plans},
+            records:reconcileHistory(old.records,confirmed,today,fields.dob||(draft??old.profile).dob),
+            added:[...new Set([...old.added,...Object.keys(plans),...confirmed.map(r=>r.id)])]}));
           close();
         }}/>}
         {panel.type==="summary"&&<VisitSummary sections={summarySections(patientItems,visit.records,today,horizon)} excluded={visit.excluded}

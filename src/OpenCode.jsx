@@ -1,3 +1,4 @@
+import HistoryReview,{reviewRows} from "./HistoryReview.jsx";
 import React,{useEffect,useRef,useState} from "react";
 import {extract} from "../server/extract.mjs";
 import {providers,requestDescription} from "./sampleApi.js";
@@ -98,7 +99,7 @@ export function OpenCode({connection,mode,text,busy,setBusy,onResult,onSample}){
       {(settings.saved||key||settings.warning)&&<button type="button" className="button secondary" disabled={disabled} onClick={()=>{setMessage("");persist(true);}}>Forget key</button>}
       <p><strong>Fictional examples only.</strong> Sending shares the full {mode==="note"?"note":"description"} and key with {name}{direct?" at "+baseUrl:" through this app’s server"}. AI can make mistakes.</p>
       <button className="button primary" type="button" disabled={disabled||!text.trim()} onClick={()=>send("extract")}>
-        {busy?"Working…":mode==="note"?"Review details and follow-ups":"Send description to "+name}
+        {busy?"Working…":mode==="note"?"Review previous note":"Send description to "+name}
       </button>
       {onSample&&<>
         <button className="button secondary" type="button" disabled={disabled} onClick={()=>send("sample")}>Run fictional sample</button>
@@ -117,7 +118,7 @@ const labels={
   statin:"Statin",metformin:"Metformin",warfarin:"Warfarin",diuretic:"Diuretic",
 };
 
-export function PreviousNote({connection,profile,add}){
+export function PreviousNote({connection,profile,records,today,add}){
   const [text,setText]=useState("");
   const [busy,setBusy]=useState(false);
   const [result,setResult]=useState(null);
@@ -126,14 +127,19 @@ export function PreviousNote({connection,profile,add}){
   const fields=noteAdditions(profile,result?.details?.fields??{});
   const entries=Object.entries(fields).filter(([k])=>k!=="ageUnit");
   const units={age:fields.ageUnit,height:profile.units==="us"?"in":"cm",weight:profile.units==="us"?"lb":"kg"};
+  const [history,setHistory]=useState([]);
+  const rows=reviewRows(history,include?{...profile,...fields}:profile,records,today);
+  const confirmed=rows.filter(row=>row.checked);
+  const blocked=confirmed.some(row=>row.problem);
   function apply(){
+    if(blocked)return;
     const plans=Object.fromEntries(items.filter(item=>selected.includes(item.id)).map(item=>[item.id,item.quote]));
-    add(include?fields:{},plans);
+    add(include?fields:{},plans,confirmed);
   }
   const [selected,setSelected]=useState([]);
   const [error,setError]=useState("");
   function reset(value){
-    setText(value);setResult(null);setSelected([]);setError("");
+    setText(value);setResult(null);setHistory([]);setSelected([]);setError("");
   }
   async function upload(event){
     const file=event.target.files[0];
@@ -158,7 +164,7 @@ export function PreviousNote({connection,profile,add}){
     {error&&<p role="alert">{error}</p>}
     {text.length>12000?<p role="alert">Shorten the note to 12,000 characters.</p>:
       <OpenCode {...{connection,text,busy,setBusy}} mode="note" onResult={data=>{
-        setResult(data);setInclude(true);setSelected([]);
+        setResult(data);setHistory(data.completed??[]);setInclude(true);setSelected([]);
       }}/>}
 
     {result&&!busy&&<div className="ai-controls" role="status">
@@ -170,17 +176,18 @@ export function PreviousNote({connection,profile,add}){
         {entries.map(([key,value])=><p key={key}>{labels[key]} · <strong>{value} {units[key]}</strong></p>)}
         <p className="muted">Verify the age and other details from this older note. Existing fields stay unchanged.</p>
       </div>:<p>No new patient details to fill. Check the form manually.</p>}
+      {!!rows.length&&<HistoryReview {...{rows,today}} setEntries={setHistory}/>}
       {!!items.length&&<>
         <strong>Choose follow-ups for the chart</strong>
-        <p className="muted">Nothing is ordered or marked complete.</p>
+        <p className="muted">These follow-ups stay separate from completed care.</p>
         {items.map(({id,quote})=><label key={id} className="checkbox-line">
           <input type="checkbox" checked={selected.includes(id)} onChange={e=>setSelected(e.target.checked?[...selected,id]:selected.filter(v=>v!==id))}/>
           <span>{references.find(r=>r.id===id).title}<br/><small>“{quote}”</small></span>
         </label>)}
       </>}
       {!items.length&&<p>No matching follow-ups found.</p>}
-      {(entries.length>0||items.length>0)&&<button type="button" className="button primary"
-        disabled={!selected.length&&(!include||!entries.length)} onClick={apply}>Apply to patient chart</button>}
+      {(entries.length>0||items.length>0||rows.length>0)&&<button type="button" className="button primary"
+        disabled={blocked||(!confirmed.length&&!selected.length&&(!include||!entries.length))} onClick={apply}>Apply to patient chart</button>}
     </div>}
   </div>;
 }
