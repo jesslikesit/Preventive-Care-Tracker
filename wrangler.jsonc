@@ -3,6 +3,11 @@
   "name": "preventive-care-tracker",
   "main": "./server/worker.mjs",
   "compatibility_date": "2026-08-29",
+  "workers_dev": true,
+  "preview_urls": true,
+  "routes": [
+    { "pattern": "preventive-care-tracker.jessicayim.com", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
