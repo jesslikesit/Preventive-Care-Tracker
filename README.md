@@ -1,105 +1,49 @@
 # Preventive Care Tracker
 
-USPSTF A/B screenings and labs, plus ACIP vaccines, filtered to the individual patient.
+An offline-capable family medicine reference with a separate patient visit. Open Quick Reference to browse vaccines, screenings, and labs without patient information. Open Patient Visit for quick setup, timing, care history, and an editable summary.
 
-## Upload order matters
+## Run and build
 
-This zip deliberately contains NO files starting with a dot. Browser uploads to
-GitHub handle dotfiles unreliably, and the workflow file is what builds your APK —
-if it silently fails to upload, nothing works and there is no obvious error.
+```sh
+npm ci
+npm run dev
+npm test
+npm run build
+npm run preview
+```
 
-So: upload this folder first, then create the dotfile by hand on GitHub.
+The production build installs its offline resources after the first connected load on HTTPS or localhost. The reference update notice applies to new app releases, including bundled content. Close the app tabs after finishing a visit to let an available update take effect. The Android build uses the existing Capacitor packaging workflow.
 
----
+To make a self-contained browser file:
 
-## Step 1 — Create the repository
+```sh
+node scripts/standalone.mjs dist/Preventive-Care-Tracker.html
+```
 
-github.com -> sign in -> "+" (top right) -> New repository.
-- Name: preventive-care-tracker
-- Private
-- Do NOT check "Add a README file"
-- Do NOT add a .gitignore or license
-- Create repository
+## Patient information
 
-## Step 2 — Upload this folder's contents
+The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Only appearance preferences persist. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
 
-On the empty repo page, click "uploading an existing file".
-Open the unzipped folder, select ALL items inside it, and drag them onto the page.
+Quick patient setup accepts manual entry or a short typed description. The parser fills an editable draft on the device and leaves unclear details for review. Previous note is reserved for a later on-device import.
 
-Drag the CONTENTS, not the folder itself.
-You should see: src, public, index.html, package.json, package-lock.json,
-vite.config.js, capacitor.config.json, README.md, and two COPY-INTO-GITHUB txt files.
+## Reference content
 
-Scroll down, click "Commit changes".
+The bundled catalog is a starting set of common topics. Treat item suggestions and calculated dates as prompts for clinician review. Consult linked sources for the current schedule, eligibility, and exceptions. Pediatric and special-case vaccine entries point to the relevant schedules. The app does not adjudicate complex vaccine series. Release updates bundle reviewed content. It currently has no service that monitors each publisher for guideline changes.
 
-## Step 3 — Create the workflow file on GitHub
+## Optional API test
 
-This is the step that makes the APK build.
+Open a blank Quick patient setup, expand **Type patient details**, then select **Connect OpenCode Go**. Enter your API key. The model defaults to `deepseek-v4.1-flash` and can be changed to another OpenCode Go model that supports Chat Completions. **Run fictional sample** sends a built-in example to OpenCode Go, then fills the editable review form.
 
-1. In your repo, click "Add file" -> "Create new file".
-2. In the filename box, type exactly:
+The key is cleared when you run a test or close its section. It stays out of app storage. The downloaded HTML uses a direct browser request, which may be blocked by the provider. The hosted Cloudflare Worker build and localhost dev server offer a same-origin API route that forwards only the fictional sample, model ID, and key to OpenCode Go. Use an HTTPS deployment to test on a phone. Manual entry and local parsing remain available.
 
-       .github/workflows/build-apk.yml
+For local development, **Use local server settings** runs the same fictional test through the localhost server:
 
-   As you type each "/", GitHub creates the folder automatically.
-3. Open COPY-INTO-GITHUB--build-apk.yml.txt in your repo, click the copy icon,
-   and paste the whole thing into the editor.
-4. Click "Commit changes".
+Create a local `.env.local` with these server-only settings:
 
-The build starts immediately.
+```dotenv
+CARE_AI_BASE_URL=https://api.openai.com/v1
+CARE_AI_MODEL=your-model-id
+CARE_AI_KEY=your-key
+```
 
-## About the app icon
-
-Your custom icon is already wired in:
-- public/icon-192.png and public/icon-512.png — used for "Add to Home Screen" if
-  you ever open this as a plain website instead of the APK.
-- resources/icon.png — a 1024x1024 master. The workflow uses this to generate the
-  actual Android launcher icon (all densities) automatically on every build, with
-  your logo's pink (#FBD1E1) as the icon background.
-
-To change the icon again later: replace resources/icon.png (and ideally the two
-public/icon-*.png to match) with a new square image, commit, and the next build
-picks it up — nothing else to edit.
-
-## Step 4 — Optional but recommended: .gitignore
-
-Repeat step 3 with the filename `.gitignore` and the contents of
-COPY-INTO-GITHUB--gitignore.txt. This keeps build junk out of the repo later.
-
-## Step 5 — Get the APK
-
-1. Click the "Actions" tab.
-2. Wait for the green check on "Build Android APK" (about 5 minutes).
-3. Click the run -> scroll to "Artifacts" -> download "preventive-care-apk".
-4. Unzip it. Inside is app-debug.apk.
-
-## Step 6 — Install on Android
-
-1. Get app-debug.apk onto your phone (email, Drive, or download it from GitHub
-   directly in your phone's browser).
-2. Tap it. Allow installing from this source when asked.
-3. Play Protect will warn you about an unknown app. Choose "Install anyway" —
-   expected for a self-built app.
-
-## If the build fails
-
-Actions tab -> click the failed run -> click the red step -> copy the error.
-The build has not been tested end to end; the web build is verified, the Android
-wrap is not.
-
-## Changing a rule later
-
-Everything clinical lives in src/App.jsx in the RULES array. Edit it on GitHub
-directly (pencil icon), commit, and a new APK builds automatically.
-
-## Cleanup
-
-Once the build works you can delete the two COPY-INTO-GITHUB txt files from the
-repo. They are only there to be pasted from.
-
----
-
-Personal reference tool, not validated clinical decision support. The badge on each
-card is the eligible age range or trigger, not a due date — the app keeps no record
-of prior screening. Confirm against current USPSTF and ACIP before acting.
-No patient data is stored.
+The example URL is for a direct OpenAI API account. For OpenCode Go, replace the base URL and model ID with those in its documentation and use the key issued by OpenCode Go. Choose a model that supports the OpenAI-compatible Chat Completions endpoint. Leave `/chat/completions` off the base URL. Restart with `npm run dev` after editing the file. The standalone HTML and production builds offer the in-app OpenCode Go form and the offline workflow.
