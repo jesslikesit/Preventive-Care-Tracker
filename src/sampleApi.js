@@ -22,7 +22,8 @@ export async function requestCompletion({baseUrl,key,model,messages,maxLength=50
   }
   const response=await request(endpoint,{
     method:"POST",
-    redirect:"error",
+    // Workers allow manual redirects. The status check below rejects them without forwarding the key.
+    redirect:"manual",
     cache:"no-store",
     credentials:"omit",
     referrerPolicy:"no-referrer",

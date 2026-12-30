@@ -16,6 +16,7 @@ function completion(data){
 test("OpenCode receives only the requested text with a per-request session",async()=>{
   const text="Fictional 54F with BMI 28";
   const response=await call({mode:"details",text,extra:"unrelated"},(url,options)=>{
+    assert.equal(options.redirect,"manual");
     assert.equal(url.href,"https://opencode.ai/zen/go/v1/chat/completions");
     assert.equal(options.headers.Authorization,"Bearer dummy");
     assert.ok(options.headers["X-OpenCode-Session"]);
@@ -59,5 +60,30 @@ test("malformed and rejected responses do not echo sensitive data",async()=>{
     const res=await call({mode:"details",text:"Example"},()=>reply);
     assert.equal(res.status,status);
     assert.doesNotMatch(await res.text(),/private|dummy/);
+  }
+});
+
+test("Worker uses supported redirect handling and stops at the first redirect",async()=>{
+  let calls=0;
+  const res=await call({mode:"details",text:"Example"},(url,options)=>{
+    calls++;
+    assert.equal(options.redirect,"manual");
+    return Response.redirect("https://elsewhere.test",307);
+  });
+  assert.equal(calls,1);
+  assert.equal(res.status,502);
+  assert.match((await res.json()).error,/redirected/);
+});
+
+test("timeout, malformed reply and provider failure have distinct safe messages",async()=>{
+  for(const [provider,pattern] of [
+    [()=>{throw new DOMException("private","TimeoutError")},/too long/],
+    [()=>new Response("private"),/read the result/],
+    [()=>new Response("private",{status:503}),/server error/],
+  ]){
+    const res=await call({mode:"details",text:"Example"},provider);
+    const {error}=await res.json();
+    assert.match(error,pattern);
+    assert.doesNotMatch(error,/private|dummy/);
   }
 });

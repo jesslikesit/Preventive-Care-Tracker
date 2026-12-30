@@ -37,6 +37,12 @@ export async function handleHostedApi({method,origin,headers,body,route=hostedAp
     if(status===401||status===403)return reply(status,{error:"OpenCode Go rejected the API key or account access."});
     if(status===429)return reply(status,{error:"OpenCode Go returned a usage limit. Check your plan or try again later."});
     if([400,404,422].includes(status))return reply(status,{error:"OpenCode Go rejected this model or request. Check the model ID and Chat Completions support."});
-    return reply(502,{error:"The app server could not get a usable response from OpenCode Go."});
+    if(error.name==="TimeoutError")return reply(504,{error:"OpenCode Go took too long. Try again with a shorter example."});
+    if(status>=300&&status<400)return reply(502,{error:"OpenCode Go redirected the request. The app stopped to protect your key."});
+    if(status>=500)return reply(502,{error:"OpenCode Go reported a server error. Try again later."});
+    if(error instanceof SyntaxError||["Invalid upstream response","Invalid facts","Invalid items"].includes(error.message)){
+      return reply(502,{error:"OpenCode Go replied, but the app couldn’t read the result. Try a shorter example."});
+    }
+    return reply(502,{error:"The app server couldn’t connect to OpenCode Go. Try again later."});
   }
 }
