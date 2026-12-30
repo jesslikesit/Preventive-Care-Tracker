@@ -32,7 +32,7 @@ label{font-weight:600;display:grid;gap:6px}
 .navigation a{min-height:46px;display:flex;align-items:center;gap:13px;padding:0 12px;text-decoration:none;border-radius:10px;color:var(--muted);font-weight:650}
 .navigation a[aria-current],.navigation a:hover{background:var(--wash);color:var(--accent)}
 main{margin-left:var(--nav);padding:42px clamp(20px,5vw,88px) 60px}
-main>section,.visit-footer{max-width:875px;margin:0 auto}
+main>section{max-width:875px;margin:0 auto}
 .page-heading{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:22px}
 .page-heading p{color:var(--muted);margin-bottom:0}
 .button,.back{display:inline-flex;gap:8px;align-items:center;justify-content:center;min-height:43px;padding:8px 14px;border-radius:10px;font-weight:700;text-decoration:none}
@@ -90,7 +90,6 @@ main>section,.visit-footer{max-width:875px;margin:0 auto}
 .pin-card label{margin:12px 0}
 .pin-card .button{margin:8px 6px 0 0}
 .pin-icon{margin-bottom:14px}
-.visit-footer{display:flex;justify-content:space-between;margin-top:20px}
 .visit-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--wash);border:1px solid var(--line);border-radius:16px;padding:15px 20px;margin-bottom:16px}
 .due-count{display:grid;grid-template-columns:auto auto;align-items:center;gap:11px;color:var(--accent)}
 .due-count strong{font-size:34px;line-height:1}
@@ -166,3 +165,5 @@ body:has(dialog[open]){overflow:hidden}
 .note-links button{max-width:100%;text-align:left;overflow-wrap:anywhere}
 .note-plans h2{font-size:19px}
 .quick-review{overflow-wrap:anywhere}
+.visit-screen:not([hidden]){display:contents}
+.visit-toolbar{max-width:875px;margin:0 auto 16px;display:flex;align-items:center;justify-content:space-between;gap:8px}

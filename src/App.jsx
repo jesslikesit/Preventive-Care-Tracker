@@ -1,7 +1,7 @@
 import {reconcileHistory} from "./noteHistory.js";
 import {useConnections} from "./connections.js";
 import {PreviousNote} from "./OpenCode.jsx";
-import React,{useEffect,useRef,useState} from "react";
+import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
 import {Activity,ArrowLeft,ArrowRight,BookOpen,CalendarDays,Check,ChevronRight,ClipboardList,
   FileText,FlaskConical,HeartPulse,LockKeyhole,Moon,Palette,Plus,ScanLine,Search,Sun,Syringe,X} from "lucide-react";
 import {references,patientSuggestions,nextQuestion,vaccineLinks} from "./reference.js";
@@ -95,6 +95,7 @@ function PinGate({access,setAccess,unlock,reset}){
   const [confirm,setConfirm]=useState("");
   const [error,setError]=useState("");
   const [busy,setBusy]=useState(false);
+  const [confirmReset,setConfirmReset]=useState(false);
   const retryAt=useRef(0);
   async function submit(event){
     event.preventDefault();
@@ -121,7 +122,12 @@ function PinGate({access,setAccess,unlock,reset}){
       {!access&&<label>Confirm PIN<input type="password" inputMode="numeric" autoComplete="new-password" value={confirm} onChange={e=>setConfirm(e.target.value)} required/></label>}
       {error&&<p role="alert" className="error">{error}</p>}
       <button className="button primary" disabled={busy}>{access?"Unlock":"Set PIN"}</button>
-      {access&&<button type="button" className="button secondary" onClick={reset}>Clear visit and reset PIN</button>}
+      {access&&(!confirmReset?<button type="button" className="button secondary" onClick={()=>setConfirmReset(true)}>Forgot PIN?</button>:
+        <div>
+          <p>Resetting the PIN clears the current patient’s visit.</p>
+          <button type="button" className="button secondary" onClick={()=>setConfirmReset(false)}>Cancel</button>
+          <button type="button" className="button secondary" onClick={reset}>Clear visit and reset PIN</button>
+        </div>)}
     </form>
   </section>;
 }
@@ -140,6 +146,7 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
   }
   const timeline=rows.filter(row=>row.timing.due&&row.timing.status!=="Up to date")
     .sort((a,b)=>a.timing.due.localeCompare(b.timing.due));
+  const unverified=rows.filter(row=>row.timing.status==="Needs verification").length;
   const groups=view==="category"?[...Object.keys(categories),"Discuss with patient"]:timingGroups;
   return <section>
     <div className="page-heading"><div><h1>Patient Visit</h1><p>{age<24?age+" months":Math.floor(age/12)+" years"}{visit.profile.sex&&visit.profile.sex!=="unknown"?" · "+visit.profile.sex:""}{bmi?" · BMI "+bmi:""}</p></div>
@@ -179,17 +186,18 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
     <label className="horizon">Coming up<select value={horizon} onChange={e=>setHorizon(Number(e.target.value))}>
       {[30,60,90,180,365].map(days=><option key={days} value={days}>Next {days} days</option>)}
     </select></label>
+    {view==="timing"&&unverified>0&&<p className="muted">Check previous care before marking an item due. Expand Needs verification when you’re ready to review the history.</p>}
     {view==="timeline"?<div className="panel list timeline">
       {timeline.map(row=><div className="timeline-event" key={row.item.id}><span>{formatDay(row.timing.due)}</span>{renderRow(row)}</div>)}
       {!timeline.length&&<p className="list-empty">Dated items due now or coming up will appear here.</p>}
     </div>:groups.map((label,i)=>{
       const list=rows.filter(row=>view==="timing"||label==="Discuss with patient"?
         row.timing.status===label:row.item.category===label&&row.timing.status!=="Discuss with patient");
-      if(view==="category"&&!list.length || label==="Discuss with patient"&&!list.length)return null;
-      return <details key={view+label} className="panel list checklist-group" open={i===0||view==="timing"&&label==="Needs verification"}>
+      if(!list.length&&!(view==="timing"&&label==="Due now"))return null;
+      return <details key={view+label} className="panel list checklist-group" open={view==="timing"?["Due now","Coming up"].includes(label):label==="Vaccines"}>
         <summary><span className={"status-dot status-"+(view==="timing"?i:"category")}/>{label}<span className="pill">{list.length}</span></summary>
         {list.map(renderRow)}
-        {!list.length&&<p className="list-empty">No items in this group.</p>}
+        {!list.length&&<p className="list-empty">No confirmed items due.</p>}
       </details>;
     })}
     <p className="chart-footer muted">Review the source guidance and patient history before acting on a suggestion.</p>
@@ -273,6 +281,8 @@ export default function App(){
   const [release,setRelease]=useState(false);
   const modal=useRef(null);
   const viewportPositions=useRef({});
+  const lockedViewport=useRef(null);
+  const previousPanel=useRef(null);
   const invalidated=useRef(0);
   const theme=themes.find(t=>t.name===themeName)??themes[0];
   const dark=appearance==="dark"||appearance==="device"&&deviceDark;
@@ -291,25 +301,14 @@ export default function App(){
       setPanel(history.state?.visitGeneration===invalidated.current?history.state?.panel??null:null);
       requestAnimationFrame(()=>window.scrollTo(0,viewportPositions.current[next]??0));
     }
-    function refreshDay(){
-      setToday(day());
-      if(!testing&&document.visibilityState==="hidden"){
-        invalidated.current++;
-        setUnlocked(false);
-        setPanel(null);
-        if(history.state?.panel)history.replaceState(null,"");
-      }
-    }
     const media=matchMedia("(prefers-color-scheme: dark)");
     function updateTheme(event){setDeviceDark(event.matches);}
     const timer=setInterval(()=>setToday(day()),60000);
     window.addEventListener("popstate",sync);
-    document.addEventListener("visibilitychange",refreshDay);
     media.addEventListener("change",updateTheme);
     return ()=>{
       clearInterval(timer);
       window.removeEventListener("popstate",sync);
-      document.removeEventListener("visibilitychange",refreshDay);
       media.removeEventListener("change",updateTheme);
     };
   },[]);
@@ -319,12 +318,32 @@ export default function App(){
     if(window.careUpdateReady) updateReady();
     return ()=>window.removeEventListener("care:update",updateReady);
   },[]);
-  useEffect(()=>{
+  const privatePanel=["care","summary","notes","clear"].includes(panel?.type);
+  const showDialog=!!panel&&(!privatePanel||unlocked);
+  useLayoutEffect(()=>{
     const dialog=modal.current;
-    if(panel&&!dialog.open)dialog.showModal();
-    if(!panel&&dialog.open)dialog.close();
-    dialog.scrollTop=0;
-  },[panel]);
+    const samePanel=previousPanel.current===panel;
+    previousPanel.current=panel;
+    if(lockedViewport.current&&!unlocked&&page==="visit")window.scrollTo(0,0);
+    if(lockedViewport.current&&unlocked){
+      window.scrollTo(0,lockedViewport.current.page===page?lockedViewport.current.scrollY:0);
+    }
+    if(showDialog&&!dialog.open)dialog.showModal();
+    if(!showDialog&&dialog.open)dialog.close();
+    if(!samePanel)dialog.scrollTop=0;
+    if(lockedViewport.current&&unlocked){
+      if(showDialog&&samePanel)dialog.scrollTop=lockedViewport.current.dialogScroll;
+      lockedViewport.current=null;
+    }
+  },[panel,showDialog,unlocked,page]);
+  useEffect(()=>{
+    function onVisibilityChange(){
+      setToday(day());
+      if(!testing&&unlocked&&document.visibilityState==="hidden")lock();
+    }
+    document.addEventListener("visibilitychange",onVisibilityChange);
+    return ()=>document.removeEventListener("visibilitychange",onVisibilityChange);
+  },[page,unlocked]);
 
   function navigate(next){
     if(next===page)return;
@@ -342,18 +361,25 @@ export default function App(){
   }
   function close(){history.back();}
   function lock(){
-    invalidated.current++;
+    lockedViewport.current={page,scrollY:window.scrollY,dialogScroll:modal.current.scrollTop};
     setUnlocked(false);
-    setPanel(null);
-    if(history.state?.panel)history.replaceState(null,"");
   }
   function clear(resetPin=false){
     setGeneration(n=>n+1);
-    changeDraft(null);setImported(null);
+    changeDraft(null);
+    setImported(null);
     patch(emptyVisit());
     setEditMode(false);
-    if(resetPin){setAccess(null);lock();}
-    else{invalidated.current++;setPanel(null);history.replaceState(null,"");}
+    setHorizon(90);
+    lockedViewport.current=null;
+    invalidated.current++;
+    setPanel(null);
+    history.replaceState(null,"");
+    if(resetPin){
+      setAccess(null);
+      setUnlocked(false);
+    }
+    window.scrollTo(0,0);
   }
   function saveRecord(id,values){
     patch(old=>({...old,records:{...old.records,[id]:{...old.records[id],...values}}}));
@@ -367,8 +393,7 @@ export default function App(){
     ["reference","Quick Reference",BookOpen],["vaccines","Vaccines",Syringe],
     ["screenings","Screenings",ScanLine],["labs","Labs",FlaskConical],["visit","Patient Visit",ClipboardList],
   ];
-  const privatePanel=["care","summary","notes","clear","reset"].includes(panel?.type);
-  const title=item?.title??{settings:"Appearance",notes:"Previous note",clear:"Start a new patient?",reset:"Clear visit and reset PIN?",summary:"Visit summary"}[panel?.type];
+  const title=item?.title??{settings:"Appearance",notes:"Previous note",clear:"Start a new patient?",summary:"Visit summary"}[panel?.type];
 
   return <div className={"app"+(dark?" dark":"")} style={themeStyle(theme,dark)}>
     <header className="app-header">
@@ -383,19 +408,21 @@ export default function App(){
     </nav>
     <main>
       {release&&<div className="release-note" role="status">An app update is ready. Finish your visit, then close and reopen the app to apply it.</div>}
-      {page!=="visit"?<Reference page={page} query={query} setQuery={setQuery} open={open}/>:
-        !unlocked?<PinGate access={access} setAccess={setAccess} unlock={()=>setUnlocked(true)} reset={()=>open({type:"reset"})}/>:
-        !visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} draft={draft??visit.profile} setDraft={setDraft} imported={imported} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
+      {page!=="visit"&&<Reference page={page} query={query} setQuery={setQuery} open={open}/>}
+      {page==="visit"&&!unlocked&&<PinGate key={generation} access={access} setAccess={setAccess} unlock={()=>setUnlocked(true)} reset={()=>clear(true)}/>}
+      <div className="visit-screen" hidden={page!=="visit"||!unlocked}>
+        <div className="visit-toolbar">
+          <button className="button secondary" onClick={()=>open({type:"clear"})}><Plus size={17}/>New Patient</button>
+          {testing?<span className="muted">Testing · PIN off</span>:<button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>}
+        </div>
+        {!visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} draft={draft??visit.profile} setDraft={setDraft} imported={imported} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
           save={profile=>{changeDraft(null);setImported(null);patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
-        <PatientDashboard visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
+        <PatientDashboard key={generation} visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
           open={open} edit={()=>setEditMode(true)}/>}
-      {page==="visit"&&unlocked&&<div className="visit-footer">
-        {testing?<span className="muted">Testing · PIN off</span>:<button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>}
-        <button className="button secondary" onClick={()=>open({type:"clear"})}><Plus size={17}/>New Patient</button>
-      </div>}
+      </div>
     </main>
     <dialog ref={modal} aria-label={title||"Details"} onCancel={e=>{e.preventDefault();close()}} onClick={e=>{if(e.target===modal.current)close()}}>
-      {panel&&(!privatePanel||unlocked||panel.type==="reset")&&<div className="dialog-body">
+      {panel&&<div className="dialog-body">
         <button className="back" onClick={close}><ArrowLeft size={17}/>Back</button>
         {item&&<Glyph category={item.category}/>}
         <h2>{title}</h2>
@@ -437,9 +464,9 @@ export default function App(){
         }}/>}
         {panel.type==="summary"&&<VisitSummary sections={summarySections(patientItems,visit.records,today,horizon)} excluded={visit.excluded}
           setExcluded={update=>patch(old=>({...old,excluded:update(old.excluded)}))}/>}
-        {["clear","reset"].includes(panel.type)&&<>
+        {panel.type==="clear"&&<>
           <p>This clears the current patient’s details, care history, and visit actions from this tab.</p>
-          <button className="button primary" onClick={()=>clear(panel.type==="reset")}>{panel.type==="reset"?"Clear visit and reset PIN":"Clear and start new patient"}</button>
+          <button className="button primary" onClick={()=>clear()}>Clear and start new patient</button>
         </>}
       </div>}
     </dialog>
