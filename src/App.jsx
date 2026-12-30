@@ -18,7 +18,7 @@ const day=()=>localDay();
 const visitedPage=()=>routes.includes(location.hash.slice(1))?location.hash.slice(1):"reference";
 const readPreference=key=>{try{return localStorage.getItem(key)}catch{return null}};
 const savePreference=(key,value)=>{try{localStorage.setItem(key,value)}catch{/* Preferences are optional. */}};
-const emptyVisit=()=>({profile:{...newProfile},records:{},added:[],excluded:[],started:false});
+const emptyVisit=()=>({profile:{...newProfile},records:{},notePlans:{},added:[],excluded:[],started:false});
 
 function Glyph({category}){
   const Icon=categories[category];
@@ -149,6 +149,12 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
         <button className="button secondary" onClick={()=>open({type:"notes"})}><FileText size={17}/>Previous note</button>
       </div>
     </div>
+    {Object.keys(visit.notePlans).length>0&&<section className="panel focused-question note-plans">
+      <h2>From previous note</h2>
+      <div className="note-links">{rows.filter(({item})=>visit.notePlans[item.id]).map(({item})=>
+        <button type="button" key={item.id} className="button secondary" onClick={()=>open({type:"care",id:item.id})}>{item.title}<ChevronRight size={16}/></button>
+      )}</div>
+    </section>}
     {question&&<div className="panel focused-question">
       <Choice name={question.label} value="" options={question.options?[...question.options,["unknown","Unknown"]]:yesNo}
         update={value=>value&&patch(old=>({...old,profile:{...old.profile,[question.key]:value}}))}/>
@@ -239,6 +245,11 @@ export default function App(){
   const [query,setQuery]=useState("");
   const [panel,setPanel]=useState(null);
   const [visit,patch]=useState(emptyVisit);
+  const [draft,changeDraft]=useState(null);
+  const [imported,setImported]=useState(null);
+  function setDraft(update){
+    changeDraft(current=>update(current??visit.profile));
+  }
   const [editMode,setEditMode]=useState(false);
   const [access,setAccess]=useState(null);
   const connection=useConnections();
@@ -328,6 +339,7 @@ export default function App(){
   }
   function clear(resetPin=false){
     setGeneration(n=>n+1);
+    changeDraft(null);setImported(null);
     patch(emptyVisit());
     setEditMode(false);
     if(resetPin){setAccess(null);lock();}
@@ -363,8 +375,8 @@ export default function App(){
       {release&&<div className="release-note" role="status">An app update is ready. Finish your visit, then close and reopen the app to apply it.</div>}
       {page!=="visit"?<Reference page={page} query={query} setQuery={setQuery} open={open}/>:
         !unlocked?<PinGate access={access} setAccess={setAccess} unlock={()=>setUnlocked(true)} reset={()=>open({type:"reset"})}/>:
-        !visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} profile={visit.profile} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
-          save={profile=>{patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
+        !visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} draft={draft??visit.profile} setDraft={setDraft} imported={imported} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
+          save={profile=>{changeDraft(null);setImported(null);patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
         <PatientDashboard visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
           open={open} edit={()=>setEditMode(true)}/>}
       {page==="visit"&&unlocked&&<div className="visit-footer">
@@ -399,10 +411,16 @@ export default function App(){
             <Plus size={17}/>Open in patient visit
           </button>}
         </>}
+        {panel.type==="care"&&visit.notePlans[item?.id]&&<p className="quick-review">Previous note · “{visit.notePlans[item.id]}”</p>}
         {panel.type==="care"&&item&&<CareDetail key={item.id} item={item} record={visit.records[item.id]??{}} today={today}
           horizon={horizon} update={values=>saveRecord(item.id,values)}/>}
-        {panel.type==="notes"&&<PreviousNote connection={connection} add={ids=>{
-          patch(old=>({...old,added:[...new Set([...old.added,...ids])]}));
+        {panel.type==="notes"&&<PreviousNote connection={connection} profile={draft??visit.profile} add={(fields,plans)=>{
+          if(Object.keys(fields).length){
+            setDraft(previous=>({...previous,...fields}));
+            setImported(fields);
+            setEditMode(visit.started);
+          }
+          patch(old=>({...old,notePlans:{...old.notePlans,...plans},added:[...new Set([...old.added,...Object.keys(plans)])]}));
           close();
         }}/>}
         {panel.type==="summary"&&<VisitSummary sections={summarySections(patientItems,visit.records,today,horizon)} excluded={visit.excluded}

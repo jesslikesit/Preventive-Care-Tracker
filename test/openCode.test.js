@@ -111,3 +111,13 @@ test("unrecognized and browser-only providers never forward a key through the se
     assert.equal(called,false);
   }
 });
+
+test("previous notes yield editable details and verified follow-ups together",async()=>{
+  const item={id:"tsh",quote:"Repeat TSH"};
+  const res=await call({mode:"note",text:"54F taking metformin. Repeat TSH."},()=>completion({
+    facts:["age 54","female","metformin"],items:[item]
+  }));
+  const body=await res.json();
+  assert.deepEqual(body.details.fields,{age:"54",ageUnit:"years",sex:"female",metformin:"yes"});
+  assert.deepEqual(body.items,[item]);
+});

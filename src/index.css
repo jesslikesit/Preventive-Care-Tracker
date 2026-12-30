@@ -162,3 +162,7 @@ body:has(dialog[open]){overflow:hidden}
 .ai-controls input[type=file]{font-size:14px}
 .ai-panel>summary{cursor:pointer;color:var(--accent)}
 .ai-panel .ai-controls{padding:10px 0}
+.note-links{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.note-links button{max-width:100%;text-align:left;overflow-wrap:anywhere}
+.note-plans h2{font-size:19px}
+.quick-review{overflow-wrap:anywhere}

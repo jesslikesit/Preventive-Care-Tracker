@@ -1,4 +1,4 @@
-import React, {useState} from "react";
+import React, {useEffect,useState} from "react";
 import {ArrowRight, FileText, SlidersHorizontal, TextCursorInput} from "lucide-react";
 import {ageInMonths, patientBMI} from "./visit.js";
 import {parseQuickEntry} from "./quickEntry.js";
@@ -14,9 +14,8 @@ export function Choice({name,value,options,update}){
   </select></label>;
 }
 
-export function PatientSetup({profile,save,today,onNotes,editing,connection,added}){
-  const [draft,setDraft]=useState(profile);
-  const [ageMode,setAgeMode]=useState(profile.dob?"dob":"age");
+export function PatientSetup({draft,setDraft,imported,save,today,onNotes,editing,connection,added}){
+  const [ageMode,setAgeMode]=useState(draft.dob?"dob":"age");
   const [error,setError]=useState("");
   const [quickText,setQuickText]=useState("");
   const [apiBusy,setApiBusy]=useState(false);
@@ -24,6 +23,13 @@ export function PatientSetup({profile,save,today,onNotes,editing,connection,adde
   const [reviewedText,setReviewedText]=useState("");
   const [showRisks,setShowRisks]=useState(false);
   const [showMeasurements,setShowMeasurements]=useState(false);
+  useEffect(()=>{
+    if(!imported)return;
+    if(imported.dob||imported.age)setAgeMode(imported.dob?"dob":"age");
+    if(imported.height||imported.weight)setShowMeasurements(true);
+    if(Object.keys(imported).some(k=>!["age","ageUnit","dob","sex","bmi","height","weight"].includes(k)))setShowRisks(true);
+    setError("");
+  },[imported]);
   const set=(key,value)=>setDraft(previous=>({...previous,[key]:value}));
   const age=ageInMonths(draft,today);
   const bmi=patientBMI(draft);
@@ -33,7 +39,7 @@ export function PatientSetup({profile,save,today,onNotes,editing,connection,adde
     setDraft(previous=>{
       const next={...previous,...fields};
       for(const [key,factor] of [["height",2.54],["weight",0.45359237]]){
-        if(fields[key]&&previous.units==="us")next[key]=String(Math.round(Number(fields[key])/factor*10)/10);
+        if(fields[key])next[key]=String(Math.round(Number(fields[key])/(previous.units==="us"?factor:1)*10)/10);
       }
       if(fields.dob)next.age="";
       if(fields.age!==undefined)next.dob="";
@@ -66,9 +72,10 @@ export function PatientSetup({profile,save,today,onNotes,editing,connection,adde
   }
   return <section>
     <div className="page-heading"><div><h1>Patient Visit</h1><p>{editing?"Update patient details":"Start with the details you know."}</p></div>
-      <button className="button secondary" onClick={onNotes}><FileText size={17}/>Previous note</button></div>
+      <button className="button secondary" disabled={apiBusy} onClick={onNotes}><FileText size={17}/>Previous note</button></div>
     <form className="panel form-card" onSubmit={submit}>
       <h2>Quick patient setup</h2>
+      {imported&&<p className="quick-review" role="status">Check the filled details before showing suggestions. Age and measurements may be out of date. Confirm sex at birth.</p>}
       {!!added.length&&<p role="status">On checklist · {added.join(", ")}</p>}
       <details className="quick-entry">
         <summary><TextCursorInput size={18}/>Type patient details</summary>
