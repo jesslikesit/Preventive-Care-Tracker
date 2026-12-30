@@ -9,8 +9,9 @@ import {Choice,PatientSetup,newProfile,yesNo} from "./PatientSetup.jsx";
 import VisitSummary from "./VisitSummary.jsx";
 import {themes,themeStyle} from "./themes.js";
 
-// Restrict PIN-free testing to this branch’s stable preview and local development.
-const testing=import.meta.env.DEV||location.hostname==="codex-opencode-go-review-preventive-care-tracker.jessicacyim.workers.dev";
+// Support the branch alias and Cloudflare's direct version links during testing.
+const testing=import.meta.env.DEV||
+  /^(?:codex-opencode-go-review|[a-f0-9]{8})-preventive-care-tracker\.jessicacyim\.workers\.dev$/.test(location.hostname);
 const categories={Vaccines:Syringe,Screenings:ScanLine,Labs:FlaskConical};
 const routes=["reference","vaccines","screenings","labs","visit"];
 const day=()=>localDay();

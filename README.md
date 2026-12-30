@@ -22,7 +22,7 @@ node scripts/standalone.mjs dist/Preventive-Care-Tracker.html
 
 ## Patient information
 
-The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Appearance and saved AI settings persist. The stable OpenCode testing preview and local development skip the PIN. Production retains it. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
+The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Appearance and saved AI settings persist. The OpenCode branch alias, direct Cloudflare version previews and local development skip the PIN. Production retains it. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
 
 Quick patient setup accepts manual entry or a short typed description. The parser fills an editable draft on the device and leaves unclear details for review. Previous note supports optional online review of fictional text.
 
