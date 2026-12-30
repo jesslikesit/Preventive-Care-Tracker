@@ -1,8 +1,8 @@
-import React, {useRef,useState} from "react";
+import React, {useEffect,useState} from "react";
 import {ArrowRight, FileText, SlidersHorizontal, TextCursorInput} from "lucide-react";
 import {ageInMonths, patientBMI} from "./visit.js";
 import {parseQuickEntry} from "./quickEntry.js";
-import {openCodeGoDefaultModel,runOpenCodeSample} from "./sampleApi.js";
+import {OpenCode} from "./OpenCode.jsx";
 
 export const newProfile = {age:"",ageUnit:"years",dob:"",sex:"",units:"us",smoking:"",quitYears:"",pregnant:""};
 export const yesNo = [["yes","Yes"],["no","No"],["unknown","Unknown"]];
@@ -14,30 +14,32 @@ export function Choice({name,value,options,update}){
   </select></label>;
 }
 
-export function PatientSetup({profile,save,today,onNotes,editing}){
-  const [draft,setDraft]=useState(profile);
-  const [ageMode,setAgeMode]=useState(profile.dob?"dob":"age");
+export function PatientSetup({draft,setDraft,imported,save,today,onNotes,editing,connection,added}){
+  const [ageMode,setAgeMode]=useState(draft.dob?"dob":"age");
   const [error,setError]=useState("");
   const [quickText,setQuickText]=useState("");
-  const [apiStatus,setApiStatus]=useState("");
   const [apiBusy,setApiBusy]=useState(false);
-  const [model,setModel]=useState(openCodeGoDefaultModel);
-  const apiKey=useRef(null);
   const [review,setReview]=useState(null);
   const [reviewedText,setReviewedText]=useState("");
   const [showRisks,setShowRisks]=useState(false);
   const [showMeasurements,setShowMeasurements]=useState(false);
+  useEffect(()=>{
+    if(!imported)return;
+    if(imported.dob||imported.age)setAgeMode(imported.dob?"dob":"age");
+    if(imported.height||imported.weight)setShowMeasurements(true);
+    if(Object.keys(imported).some(k=>!["age","ageUnit","dob","sex","bmi","height","weight"].includes(k)))setShowRisks(true);
+    setError("");
+  },[imported]);
   const set=(key,value)=>setDraft(previous=>({...previous,[key]:value}));
   const age=ageInMonths(draft,today);
   const bmi=patientBMI(draft);
   const smokingOptions=[["never","Never"],["current","Current"],["former","Former"],["unknown","Unknown"]];
-  function reviewDetails(text=quickText){
-    const result=parseQuickEntry(text,today);
+  function reviewDetails(text=quickText,result=parseQuickEntry(text,today)){
     const {fields}=result;
     setDraft(previous=>{
       const next={...previous,...fields};
       for(const [key,factor] of [["height",2.54],["weight",0.45359237]]){
-        if(fields[key]&&previous.units==="us")next[key]=String(Math.round(Number(fields[key])/factor*10)/10);
+        if(fields[key])next[key]=String(Math.round(Number(fields[key])/(previous.units==="us"?factor:1)*10)/10);
       }
       if(fields.dob)next.age="";
       if(fields.age!==undefined)next.dob="";
@@ -55,39 +57,6 @@ export function PatientSetup({profile,save,today,onNotes,editing}){
     setReview(result);
     setError("");
   }
-  async function testApi(useServer=false){
-    if(apiBusy)return;
-    const key=apiKey.current?.value.trim();
-    if(!useServer&&(!key||!model.trim())){
-      setApiStatus("Enter your OpenCode Go API key and model ID.");
-      return;
-    }
-    if(apiKey.current)apiKey.current.value="";
-    setApiBusy(true);
-    setApiStatus("");
-    try{
-      let description;
-      if(useServer){
-        const response=await fetch("/api/quick-entry-test",{method:"POST",headers:{"X-Care-API-Test":"sample"}});
-        const result=await response.json();
-        if(!response.ok){setApiStatus(result.error);return;}
-        description=result.description;
-      }else{
-        description=await runOpenCodeSample(key,model.trim());
-      }
-      setQuickText(description);
-      reviewDetails(description);
-      setApiStatus("Fictional sample loaded. Review the suggested fields below.");
-    }catch(error){
-      if(error.publicMessage)setApiStatus(error.publicMessage);
-      else if(error.status===401||error.status===403)setApiStatus("OpenCode Go rejected the key or account access.");
-      else if(error.status===429)setApiStatus("OpenCode Go returned a limit error. Check your plan or try again later.");
-      else if(error.status)setApiStatus("OpenCode Go could not run this model. Check its model ID and Chat Completions support.");
-      else setApiStatus("Could not reach OpenCode Go from this browser. If you opened the downloaded file, use the hosted app so its server can connect.");
-    }finally{
-      setApiBusy(false);
-    }
-  }
   function submit(e){
     e.preventDefault();
     if(apiBusy)return;
@@ -103,9 +72,11 @@ export function PatientSetup({profile,save,today,onNotes,editing}){
   }
   return <section>
     <div className="page-heading"><div><h1>Patient Visit</h1><p>{editing?"Update patient details":"Start with the details you know."}</p></div>
-      <button className="button secondary" onClick={onNotes}><FileText size={17}/>Previous note</button></div>
+      <button className="button secondary" disabled={apiBusy} onClick={onNotes}><FileText size={17}/>Previous note</button></div>
     <form className="panel form-card" onSubmit={submit}>
       <h2>Quick patient setup</h2>
+      {imported&&<p className="quick-review" role="status">Check the filled details before showing suggestions. Age and measurements may be out of date. Confirm sex at birth.</p>}
+      {!!added.length&&<p role="status">On checklist · {added.join(", ")}</p>}
       <details className="quick-entry">
         <summary><TextCursorInput size={18}/>Type patient details</summary>
         <div className="quick-entry-body">
@@ -117,25 +88,12 @@ export function PatientSetup({profile,save,today,onNotes,editing}){
           </label>
           <p id="quick-entry-hint" className="muted">Use short phrases separated by commas. For a date of birth, use YYYY-MM-DD.</p>
           <button className="button secondary" type="button" disabled={apiBusy||!quickText.trim()} onClick={()=>reviewDetails()}>
-            Fill in fields for review
+            Fill in fields offline
           </button>
-          {!editing&&<details className="form-details api-settings" onToggle={e=>{
-            if(!e.currentTarget.open&&apiKey.current)apiKey.current.value="";
-          }}>
-            <summary>Connect OpenCode Go</summary>
-            <p className="muted">Run a built-in fictional example. The key is cleared after each attempt. Text you typed stays on the device.</p>
-            <label>OpenCode Go API key<input ref={apiKey} type="password" maxLength={512} autoComplete="off" spellCheck={false} readOnly={apiBusy}/></label>
-            <label>Model ID<input type="text" maxLength={120} value={model} autoCapitalize="none" autoCorrect="off" spellCheck={false} readOnly={apiBusy}
-              onChange={e=>setModel(e.target.value)}/></label>
-            <button className="button secondary" type="button" disabled={apiBusy||!!quickText.trim()||Object.keys(draft).some(key=>draft[key]!==newProfile[key])}
-              onClick={()=>testApi()}>
-              {apiBusy?"Testing…":"Run fictional sample"}
-            </button>
-            {import.meta.env.DEV&&<button className="button secondary" type="button"
-              disabled={apiBusy||!!quickText.trim()||Object.keys(draft).some(key=>draft[key]!==newProfile[key])}
-              onClick={()=>testApi(true)}>Use local server settings</button>}
-            {apiStatus&&<p role="status">{apiStatus}</p>}
-          </details>}
+          <OpenCode connection={connection} mode="details" text={quickText} busy={apiBusy} setBusy={setApiBusy}
+            onResult={result=>reviewDetails(quickText,result)}
+            onSample={!editing&&!quickText.trim()&&!Object.keys(draft).some(key=>draft[key]!==newProfile[key])
+              ?description=>{setQuickText(description);reviewDetails(description);}:null}/>
           {review&&<div className="quick-review" role="status">
             <strong>{Object.keys(review.fields).length?"Review the filled fields below":"No fields filled"}</strong>
             {review.sexNeedsConfirmation&&<p>Confirm the sex at birth field before continuing.</p>}
@@ -143,6 +101,7 @@ export function PatientSetup({profile,save,today,onNotes,editing}){
           </div>}
         </div>
       </details>
+      <fieldset disabled={apiBusy} className="draft-fields">
       <div className="segmented" aria-label="Age entry">
         <button type="button" aria-pressed={ageMode==="age"} onClick={()=>{setAgeMode("age");set("dob","")}}>Age</button>
         <button type="button" aria-pressed={ageMode==="dob"} onClick={()=>{setAgeMode("dob");set("age","")}}>Date of birth</button>
@@ -178,6 +137,7 @@ export function PatientSetup({profile,save,today,onNotes,editing}){
           ].map(([key,name])=><Choice key={key} name={name} value={draft[key]} options={yesNo} update={value=>set(key,value)}/>)}
         </div>
       </details>
+      </fieldset>
       {error&&<p role="alert" className="error">{error}</p>}
       <button className="button primary" type="submit">Show suggestions <ArrowRight size={17}/></button>
     </form>

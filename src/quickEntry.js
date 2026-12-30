@@ -3,6 +3,8 @@ const conditionPhrases = new Map([
   ["type 2 diabetes","type2"],["t2dm","type2"],
   ["pregnant","pregnant"],["immunocompromised","immunocompromised"],
   ["chronic kidney disease","kidney"],["ckd","kidney"],
+  ["statin","statin"],["metformin","metformin"],["warfarin","warfarin"],
+  ["ace inhibitor or arb","ace"],["diuretic","diuretic"],
   ["treated hypothyroidism","thyroid"],["cervix present","cervix"],
   ["family history of colorectal cancer","familyCrc"],
   ["family history of colon cancer","familyCrc"],
@@ -75,7 +77,7 @@ export function parseQuickEntry(text,today){
       const factor={in:2.54,lb:0.45359237,lbs:0.45359237}[unit]??1;
       if(Number(value)<=0||(label&&label!==kind)){unmatched++;continue;}
       // Use cm and kg here. The form converts to the clinician's selected units.
-      assign(kind,String(Math.round(Number(value)*factor*10)/10));
+      assign(kind,String(Number(value)*factor));
     }else if(tobaccoPhrases.has(phrase)){
       assign("smoking",tobaccoPhrases.get(phrase));
     }else{
@@ -108,4 +110,23 @@ export function parseQuickEntry(text,today){
     conflicts.add("diabetes");
   }
   return {fields,unmatched,conflicts:[...conflicts],sexNeedsConfirmation:sexNeedsConfirmation&&!!fields.sex};
+}
+
+// Fill gaps only. Never combine an old note's age with a known date of birth,
+// or import smoking and diabetes details that contradict the current chart.
+export function noteAdditions(profile,fields){
+  const additions={};
+  for(const [key,value] of Object.entries(fields)){
+    if(key==="ageUnit"||profile[key])continue;
+    if((key==="age"||key==="dob")&&(profile.age||profile.dob))continue;
+    if(key==="age")additions.ageUnit=fields.ageUnit;
+    if(key==="type2"&&value==="yes"&&profile.diabetes==="no")continue;
+    if(key==="diabetes"&&value==="no"&&profile.type2==="yes")continue;
+    if(key==="smoking"&&((profile.quitYears&&value!=="former")||(profile.packYears&&value==="never")))continue;
+    if(key==="packYears"&&profile.smoking==="never")continue;
+    if(key==="quitYears"&&profile.smoking&&profile.smoking!=="former")continue;
+    const factor={height:2.54,weight:0.45359237}[key];
+    additions[key]=factor?String(Math.round(Number(value)/(profile.units==="us"?factor:1)*10)/10):value;
+  }
+  return additions;
 }

@@ -1,3 +1,6 @@
+import {reconcileHistory} from "./noteHistory.js";
+import {useConnections} from "./connections.js";
+import {PreviousNote} from "./OpenCode.jsx";
 import React,{useEffect,useRef,useState} from "react";
 import {Activity,ArrowLeft,ArrowRight,BookOpen,CalendarDays,Check,ChevronRight,ClipboardList,
   FileText,FlaskConical,HeartPulse,LockKeyhole,Moon,Palette,Plus,ScanLine,Search,Sun,Syringe,X} from "lucide-react";
@@ -7,13 +10,16 @@ import {Choice,PatientSetup,newProfile,yesNo} from "./PatientSetup.jsx";
 import VisitSummary from "./VisitSummary.jsx";
 import {themes,themeStyle} from "./themes.js";
 
+// Support the branch alias and Cloudflare's direct version links during testing.
+const testing=import.meta.env.DEV||
+  /^(?:codex-opencode-go-review|[a-f0-9]{8})-preventive-care-tracker\.jessicacyim\.workers\.dev$/.test(location.hostname);
 const categories={Vaccines:Syringe,Screenings:ScanLine,Labs:FlaskConical};
 const routes=["reference","vaccines","screenings","labs","visit"];
 const day=()=>localDay();
 const visitedPage=()=>routes.includes(location.hash.slice(1))?location.hash.slice(1):"reference";
 const readPreference=key=>{try{return localStorage.getItem(key)}catch{return null}};
 const savePreference=(key,value)=>{try{localStorage.setItem(key,value)}catch{/* Preferences are optional. */}};
-const emptyVisit=()=>({profile:{...newProfile},records:{},added:[],excluded:[],started:false});
+const emptyVisit=()=>({profile:{...newProfile},records:{},notePlans:{},added:[],excluded:[],started:false});
 
 function Glyph({category}){
   const Icon=categories[category];
@@ -126,6 +132,7 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
   const bmi=patientBMI(visit.profile);
   const question=nextQuestion(visit.profile,today);
   const rows=items.map(item=>({item,timing:careTiming(item,visit.records[item.id],today,horizon)}));
+  const reconciled=rows.filter(({item})=>visit.records[item.id]?.events?.some(e=>e.action==="Reconciled"));
   const due=rows.filter(row=>row.timing.status==="Due now").length;
   function renderRow({item,timing}){
     return <CareRow key={item.id} item={item} detail={timing.due?formatDay(timing.due)+" · "+timing.status:timing.reason}
@@ -144,6 +151,20 @@ function PatientDashboard({visit,patch,items,today,horizon,setHorizon,open,edit}
         <button className="button secondary" onClick={()=>open({type:"notes"})}><FileText size={17}/>Previous note</button>
       </div>
     </div>
+    {Object.keys(visit.notePlans).length>0&&<section className="panel focused-question note-plans">
+      <h2>From previous note</h2>
+      <div className="note-links">{rows.filter(({item})=>visit.notePlans[item.id]).map(({item})=>
+        <button type="button" key={item.id} className="button secondary" onClick={()=>open({type:"care",id:item.id})}>{item.title}<ChevronRight size={16}/></button>
+      )}</div>
+    </section>}
+    {!!reconciled.length&&<details className="panel list checklist-group" open>
+      <summary>Reconciled history <span className="pill">{reconciled.length}</span></summary>
+      {reconciled.map(({item,timing})=>{
+        const last=visit.records[item.id].events.filter(e=>e.action==="Reconciled").map(e=>e.day).sort().at(-1);
+        return <CareRow key={item.id} item={item} detail={formatDay(last)+" · "+(timing.due?"Next due "+formatDay(timing.due):timing.status)}
+          onClick={()=>open({type:"care",id:item.id})}/>;
+      })}
+    </details>}
     {question&&<div className="panel focused-question">
       <Choice name={question.label} value="" options={question.options?[...question.options,["unknown","Unknown"]]:yesNo}
         update={value=>value&&patch(old=>({...old,profile:{...old.profile,[question.key]:value}}))}/>
@@ -196,8 +217,8 @@ function CareDetail({item,record,update,today,horizon}){
     </div>
     <details className="form-details">
       <summary>Follow-up and calculation</summary>
-      {item.intervals?.length>1&&<Choice name="Method or timing scenario" value={record.method?.toString()} options={item.intervals.map((i,n)=>[String(n),i.label])}
-        update={value=>update({method:value===""?null:Number(value),startDate:""})}/>}
+      {(item.intervals?.length>1||item.intervals?.length===1&&record.method!=null)&&<Choice name="Method or timing scenario" value={record.method===-1?"":record.method?.toString()} options={item.intervals.map((i,n)=>[String(n),i.label])}
+        update={value=>update({method:value===""?-1:Number(value),startDate:""})}/>}
       {interval&&<label>{interval.event||"Starting date, if different from last completion"}<input type="date" max={today} value={record.startDate??""}
         onChange={e=>update({startDate:e.target.validity.valid?e.target.value:""})}/></label>}
       <label>Next due date override<input type="date" value={record.dueDate??""} onChange={e=>update({dueDate:e.target.value})}/></label>
@@ -234,9 +255,16 @@ export default function App(){
   const [query,setQuery]=useState("");
   const [panel,setPanel]=useState(null);
   const [visit,patch]=useState(emptyVisit);
+  const [draft,changeDraft]=useState(null);
+  const [imported,setImported]=useState(null);
+  function setDraft(update){
+    changeDraft(current=>update(current??visit.profile));
+  }
   const [editMode,setEditMode]=useState(false);
   const [access,setAccess]=useState(null);
-  const [unlocked,setUnlocked]=useState(false);
+  const connection=useConnections();
+  const [generation,setGeneration]=useState(0);
+  const [unlocked,setUnlocked]=useState(testing);
   const [themeName,changeTheme]=useState(()=>readPreference("care.theme")||themes[0].name);
   const [appearance,setAppearance]=useState(()=>readPreference("care.appearance")||"device");
   const [deviceDark,setDeviceDark]=useState(()=>matchMedia("(prefers-color-scheme: dark)").matches);
@@ -265,7 +293,7 @@ export default function App(){
     }
     function refreshDay(){
       setToday(day());
-      if(document.visibilityState==="hidden"){
+      if(!testing&&document.visibilityState==="hidden"){
         invalidated.current++;
         setUnlocked(false);
         setPanel(null);
@@ -320,6 +348,8 @@ export default function App(){
     if(history.state?.panel)history.replaceState(null,"");
   }
   function clear(resetPin=false){
+    setGeneration(n=>n+1);
+    changeDraft(null);setImported(null);
     patch(emptyVisit());
     setEditMode(false);
     if(resetPin){setAccess(null);lock();}
@@ -355,12 +385,12 @@ export default function App(){
       {release&&<div className="release-note" role="status">An app update is ready. Finish your visit, then close and reopen the app to apply it.</div>}
       {page!=="visit"?<Reference page={page} query={query} setQuery={setQuery} open={open}/>:
         !unlocked?<PinGate access={access} setAccess={setAccess} unlock={()=>setUnlocked(true)} reset={()=>open({type:"reset"})}/>:
-        !visit.started||editMode?<PatientSetup profile={visit.profile} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
-          save={profile=>{patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
+        !visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} draft={draft??visit.profile} setDraft={setDraft} imported={imported} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
+          save={profile=>{changeDraft(null);setImported(null);patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
         <PatientDashboard visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
           open={open} edit={()=>setEditMode(true)}/>}
       {page==="visit"&&unlocked&&<div className="visit-footer">
-        <button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>
+        {testing?<span className="muted">Testing · PIN off</span>:<button className="button secondary" onClick={lock}><LockKeyhole size={17}/>Lock visit</button>}
         <button className="button secondary" onClick={()=>open({type:"clear"})}><Plus size={17}/>New Patient</button>
       </div>}
     </main>
@@ -391,13 +421,20 @@ export default function App(){
             <Plus size={17}/>Open in patient visit
           </button>}
         </>}
+        {panel.type==="care"&&visit.notePlans[item?.id]&&<p className="quick-review">Previous note · “{visit.notePlans[item.id]}”</p>}
         {panel.type==="care"&&item&&<CareDetail key={item.id} item={item} record={visit.records[item.id]??{}} today={today}
           horizon={horizon} update={values=>saveRecord(item.id,values)}/>}
-        {panel.type==="notes"&&<>
-          <p>Paste a previous visit note or upload a PDF or screenshot when on-device import is available.</p>
-          <p className="muted">For this version, enter the relevant details in Quick patient setup and record past care on each item.</p>
-          <button className="button primary" onClick={()=>{setEditMode(visit.started);close()}}>Go to patient details</button>
-        </>}
+        {panel.type==="notes"&&<PreviousNote connection={connection} profile={draft??visit.profile} records={visit.records} today={today} add={(fields,plans,confirmed)=>{
+          if(Object.keys(fields).length){
+            setDraft(previous=>({...previous,...fields}));
+            setImported(fields);
+            setEditMode(visit.started);
+          }
+          patch(old=>({...old,notePlans:{...old.notePlans,...plans},
+            records:reconcileHistory(old.records,confirmed,today,fields.dob||(draft??old.profile).dob),
+            added:[...new Set([...old.added,...Object.keys(plans),...confirmed.map(r=>r.id)])]}));
+          close();
+        }}/>}
         {panel.type==="summary"&&<VisitSummary sections={summarySections(patientItems,visit.records,today,horizon)} excluded={visit.excluded}
           setExcluded={update=>patch(old=>({...old,excluded:update(old.excluded)}))}/>}
         {["clear","reset"].includes(panel.type)&&<>

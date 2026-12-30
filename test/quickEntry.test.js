@@ -1,6 +1,6 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {parseQuickEntry} from "../src/quickEntry.js";
+import {parseQuickEntry,noteAdditions} from "../src/quickEntry.js";
 
 const today="2026-07-01";
 
@@ -29,4 +29,11 @@ test("smoking details and explicit risks do not imply unsupported diagnoses",()=
     age:"60",ageUnit:"years",smoking:"former",packYears:"30",quitYears:"8",diabetes:"no",familyCrc:"yes",
   });
   assert.deepEqual(parseQuickEntry("54-year-old transgender woman, possible CKD",today).fields,{});
+});
+
+test("note details fill gaps without replacing existing or conflicting information",()=>{
+  const profile={dob:"1970-03-01",units:"us",bmi:"28",diabetes:"no",smoking:"never"};
+  const fields=parseQuickEntry("age 54, female, BMI 26, type 2 diabetes, former smoker, 30 pack-years, quit 5 years ago, 180 lb",today).fields;
+  assert.deepEqual(noteAdditions(profile,fields),{sex:"female",weight:"180"});
+  assert.deepEqual(noteAdditions({ageUnit:"years"},{age:"8",ageUnit:"months"}),{age:"8",ageUnit:"months"});
 });
