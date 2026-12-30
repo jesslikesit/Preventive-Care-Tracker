@@ -1,3 +1,4 @@
+import {PreviousNote,emptyConnection} from "./OpenCode.jsx";
 import React,{useEffect,useRef,useState} from "react";
 import {Activity,ArrowLeft,ArrowRight,BookOpen,CalendarDays,Check,ChevronRight,ClipboardList,
   FileText,FlaskConical,HeartPulse,LockKeyhole,Moon,Palette,Plus,ScanLine,Search,Sun,Syringe,X} from "lucide-react";
@@ -236,6 +237,9 @@ export default function App(){
   const [visit,patch]=useState(emptyVisit);
   const [editMode,setEditMode]=useState(false);
   const [access,setAccess]=useState(null);
+  const connection=useState(emptyConnection);
+  const [,setConnection]=connection;
+  const [generation,setGeneration]=useState(0);
   const [unlocked,setUnlocked]=useState(false);
   const [themeName,changeTheme]=useState(()=>readPreference("care.theme")||themes[0].name);
   const [appearance,setAppearance]=useState(()=>readPreference("care.appearance")||"device");
@@ -267,6 +271,7 @@ export default function App(){
       setToday(day());
       if(document.visibilityState==="hidden"){
         invalidated.current++;
+        setConnection(emptyConnection);
         setUnlocked(false);
         setPanel(null);
         if(history.state?.panel)history.replaceState(null,"");
@@ -314,12 +319,15 @@ export default function App(){
   }
   function close(){history.back();}
   function lock(){
+    setConnection(emptyConnection);
     invalidated.current++;
     setUnlocked(false);
     setPanel(null);
     if(history.state?.panel)history.replaceState(null,"");
   }
   function clear(resetPin=false){
+    setConnection(emptyConnection);
+    setGeneration(n=>n+1);
     patch(emptyVisit());
     setEditMode(false);
     if(resetPin){setAccess(null);lock();}
@@ -355,7 +363,7 @@ export default function App(){
       {release&&<div className="release-note" role="status">An app update is ready. Finish your visit, then close and reopen the app to apply it.</div>}
       {page!=="visit"?<Reference page={page} query={query} setQuery={setQuery} open={open}/>:
         !unlocked?<PinGate access={access} setAccess={setAccess} unlock={()=>setUnlocked(true)} reset={()=>open({type:"reset"})}/>:
-        !visit.started||editMode?<PatientSetup profile={visit.profile} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
+        !visit.started||editMode?<PatientSetup key={generation} connection={connection} added={references.filter(r=>visit.added.includes(r.id)).map(r=>r.title)} profile={visit.profile} today={today} onNotes={()=>open({type:"notes"})} editing={editMode}
           save={profile=>{patch(old=>({...old,profile,started:true}));setEditMode(false);}}/>:
         <PatientDashboard visit={visit} patch={patch} items={patientItems} today={today} horizon={horizon} setHorizon={setHorizon}
           open={open} edit={()=>setEditMode(true)}/>}
@@ -393,11 +401,10 @@ export default function App(){
         </>}
         {panel.type==="care"&&item&&<CareDetail key={item.id} item={item} record={visit.records[item.id]??{}} today={today}
           horizon={horizon} update={values=>saveRecord(item.id,values)}/>}
-        {panel.type==="notes"&&<>
-          <p>Paste a previous visit note or upload a PDF or screenshot when on-device import is available.</p>
-          <p className="muted">For this version, enter the relevant details in Quick patient setup and record past care on each item.</p>
-          <button className="button primary" onClick={()=>{setEditMode(visit.started);close()}}>Go to patient details</button>
-        </>}
+        {panel.type==="notes"&&<PreviousNote connection={connection} add={ids=>{
+          patch(old=>({...old,added:[...new Set([...old.added,...ids])]}));
+          close();
+        }}/>}
         {panel.type==="summary"&&<VisitSummary sections={summarySections(patientItems,visit.records,today,horizon)} excluded={visit.excluded}
           setExcluded={update=>patch(old=>({...old,excluded:update(old.excluded)}))}/>}
         {["clear","reset"].includes(panel.type)&&<>

@@ -3,6 +3,15 @@ export const openCodeGoDefaultModel = "deepseek-v4.1-flash";
 const apiSample = "54-year-old woman, BMI 28, former smoker";
 
 export async function requestDescription({baseUrl,key,model},request=fetch){
+  return requestCompletion({baseUrl,key,model,
+      messages:[
+        {role:"system",content:"Extract explicit facts from this fictional patient example. Return only one line of plain text, with short comma-separated phrases. Use formats such as age 54, female, BMI 28, former smoker. Do not infer missing facts, generate recommendations, or add commentary."},
+        {role:"user",content:apiSample},
+      ],
+  },request);
+}
+
+export async function requestCompletion({baseUrl,key,model,messages,maxLength=500},request=fetch){
   const endpoint=new URL(baseUrl.replace(/\/+$/,"")+"/chat/completions");
   if(endpoint.protocol!=="https:"||endpoint.username||endpoint.password||endpoint.search||endpoint.hash){
     throw new Error("Invalid API base URL");
@@ -21,10 +30,7 @@ export async function requestDescription({baseUrl,key,model},request=fetch){
     headers,
     body:JSON.stringify({
       model,
-      messages:[
-        {role:"system",content:"Extract explicit facts from this fictional patient example. Return only one line of plain text, with short comma-separated phrases. Use formats such as age 54, female, BMI 28, former smoker. Do not infer missing facts, generate recommendations, or add commentary."},
-        {role:"user",content:apiSample},
-      ],
+      messages,
     }),
   });
   if(!response.ok){
@@ -34,7 +40,7 @@ export async function requestDescription({baseUrl,key,model},request=fetch){
   }
   const body=await response.json();
   const description=body.choices?.[0]?.message?.content;
-  if(typeof description!=="string"||!description.trim()||description.length>500)throw new Error("Invalid upstream response");
+  if(typeof description!=="string"||!description.trim()||description.length>maxLength)throw new Error("Invalid upstream response");
   return description.trim();
 }
 

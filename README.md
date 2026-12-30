@@ -24,17 +24,21 @@ node scripts/standalone.mjs dist/Preventive-Care-Tracker.html
 
 The app holds one visit in the current tab's memory. A visit PIN gates the patient view, which locks when the tab is hidden or the clinician selects Lock visit. Quick Reference stays available. The PIN is specific to the current tab. Only appearance preferences persist. Reloading or closing the tab loses the visit. Use New Patient to clear the current visit manually. Text copied outside the app is managed by the device and destination.
 
-Quick patient setup accepts manual entry or a short typed description. The parser fills an editable draft on the device and leaves unclear details for review. Previous note is reserved for a later on-device import.
+Quick patient setup accepts manual entry or a short typed description. The parser fills an editable draft on the device and leaves unclear details for review. Previous note supports optional online review of fictional text.
 
 ## Reference content
 
 The bundled catalog is a starting set of common topics. Treat item suggestions and calculated dates as prompts for clinician review. Consult linked sources for the current schedule, eligibility, and exceptions. Pediatric and special-case vaccine entries point to the relevant schedules. The app does not adjudicate complex vaccine series. Release updates bundle reviewed content. It currently has no service that monitors each publisher for guideline changes.
 
-## Optional API test
+## Optional OpenCode Go review
 
-Open a blank Quick patient setup, expand **Type patient details**, then select **Connect OpenCode Go**. Enter your API key. The model defaults to `deepseek-v4.1-flash` and can be changed to another OpenCode Go model that supports Chat Completions. **Run fictional sample** sends a built-in example to OpenCode Go, then fills the editable review form.
+Use fictional examples only. Do not send patient information, identifiers or real notes. Cloudflare and OpenCode Go process the text and key. No clinical or privacy review for real patient use has been completed.
 
-The key is cleared when you run a test or close its section. It stays out of app storage. The downloaded HTML uses a direct browser request, which may be blocked by the provider. The hosted Cloudflare Worker build and localhost dev server offer a same-origin API route that forwards only the fictional sample, model ID, and key to OpenCode Go. Use an HTTPS deployment to test on a phone. Manual entry and local parsing remain available.
+In Patient Visit, open **Type patient details → OpenCode Go**. Enter your key and keep `deepseek-v4.1-flash` or choose a compatible Chat Completions model. **Send description to OpenCode Go** fills an editable draft. Check all fields, then choose **Show suggestions**. **Fill in fields offline** works without a key or network.
+
+**Previous note** accepts pasted text or a plain .txt file up to 12,000 characters. Send the note explicitly and check quoted excerpts before adding selected follow-ups to the checklist. This does not place orders, record events or set dates. The AI can miss or misinterpret details.
+
+The app holds the key in memory until Forget key, lock, New Patient or reload. The Cloudflare Worker and localhost dev server forward explicit requests to OpenCode Go at a fixed HTTPS endpoint. No shared server key is needed. Static downloads support offline parsing and a direct fictional sample test only.
 
 For local development, **Use local server settings** runs the same fictional test through the localhost server:
 

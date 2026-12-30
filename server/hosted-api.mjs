@@ -1,16 +1,20 @@
+import { extract, readInput } from "./extract.mjs";
 import { openCodeGoBaseUrl, requestDescription } from "../src/sampleApi.js";
 
 export const hostedApiRoute="/api/opencode-sample";
 
-export async function handleHostedSample({method,origin,headers},request=fetch){
+export const extractionRoute="/api/opencode-extract";
+
+export async function handleHostedApi({method,origin,headers,body,route=hostedApiRoute},request=fetch){
   function reply(status,payload){
     return Response.json(payload,{status,headers:{"Cache-Control":"no-store"}});
   }
+  const extracting=route===extractionRoute;
   if(method==="HEAD"){
     return new Response(null,{headers:{"X-Care-API":"opencode-go","Cache-Control":"no-store"}});
   }
-  if(method!=="POST"||headers.get("origin")!==origin||headers.get("x-care-api-test")!=="sample"){
-    return reply(403,{error:"Open the hosted app to run the fictional sample."});
+  if(method!=="POST"||headers.get("origin")!==origin||headers.get("x-care-api-test")!==(extracting?"extract":"sample")){
+    return reply(403,{error:"Open the hosted app to use OpenCode Go."});
   }
 
   const key=headers.get("authorization")?.match(/^Bearer ([!-~]{1,512})$/)?.[1];
@@ -19,7 +23,13 @@ export async function handleHostedSample({method,origin,headers},request=fetch){
     return reply(400,{error:"Enter a valid OpenCode Go API key and model ID."});
   }
 
+  let input;
+  if(extracting){
+    try{input=await readInput(body);}
+    catch{return reply(400,{error:"Check the text and its length, then try again."});}
+  }
   try{
+    if(extracting)return reply(200,await extract({key,model,...input},request));
     const description=await requestDescription({baseUrl:openCodeGoBaseUrl,key,model},request);
     return reply(200,{description});
   }catch(error){
